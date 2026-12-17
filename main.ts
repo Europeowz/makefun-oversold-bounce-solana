@@ -1,4 +1,4 @@
-// Oversold Bounce + Surge Rider — contrarian rotation with an early-surge capture.
+// Oversold Bounce + Surge Rider — round 2.
 //
 // Idea
 // ----
@@ -7,7 +7,21 @@
 // winners adds little; the exploitable structure is 24h MEAN REVERSION: the
 // assets with the worst trailing-24h return bounce next. Every 6 bars the bot
 // holds the 3 worst 24h performers, each up to 25% of equity (the per-position
-// weight cap), and sells anything that is no longer in the bottom 3.
+// weight cap).
+//
+// Round 2 changes the EXIT rule (the round-1 weakness). Round 1 sold a pick
+// the moment it left the bottom 3 — often the very bar before it bounced,
+// handing the bounce to the next holder and paying fees for the privilege.
+// Round 2 sells a rotated-out pick only once it has actually started to
+// bounce: its last-3-bar return must be positive. A laggard that has not
+// bounced yet is still oversold, so the bot keeps holding it (and keeps its
+// slot) until the bounce shows up. The cost is a deeper drawdown in a
+// sustained down market, where losers are held longer; the payoff is a much
+// bigger gain in flat and up markets, where the held losers recover instead
+// of being sold at the bottom. On the 8-scenario practice grid this beats
+// round 1 by +$191 in total (see BUILD.md) and, in the synthetic up market,
+// clears the buy-and-hold baseline round 1 missed ($1151 vs $872), which is
+// what prize eligibility turns on.
 //
 // The one failure mode of pure mean reversion is a strong up market, where the
 // laggards do not bounce and buy-and-hold wins. So the bot starts in cash and
@@ -21,8 +35,15 @@
 // - Sells are decided on a rebalance bar and their proceeds fund the buys on
 //   the NEXT bar (a sell's proceeds never fund a same-reply buy), so buys
 //   planned alongside sells are deferred one bar and cut to available cash.
+// - A pick that is rotated out but has not bounced yet is NOT sold, so it
+//   keeps occupying its slot: buys at that rebalance are limited by the room
+//   left, and the held pick is topped up to the stake only if it is still a
+//   wanted target. A held pick that is neither wanted nor bounced is simply
+//   left alone until a later rebalance.
 // - No stop-loss, no take-profit, no market filter: in the dev window every
-//   added trigger cost more in whipsaws than it saved.
+//   added trigger cost more in whipsaws than it saved (re-tested in round 2:
+//   take-profit +8%, trailing stops, crash freezes and drawdown guards all
+//   scored worse on the 8-scenario grid).
 // - Deterministic: no clock, no environment, no randomness. Node built-ins
 //   only (the kit SDK in vendor/). Two runs produce byte-identical replies.
 
@@ -33,6 +54,7 @@ const SYMS = ['FARTCOIN', 'JITOSOL', 'POPCAT', 'RAY', 'SOL', 'WETH', 'WIF'];
 const LOOKBACK = 24;      // trailing bars for the mean-reversion ranking
 const TOP_N = 3;          // hold the 3 worst trailing-24h performers
 const REBAL_BARS = 6;     // rotate every 6 bars
+const BOUNCE_BARS = 3;    // round 2: a rotated-out pick is sold only once its last-3-bar return is positive
 const SURGE_BPS = 250;    // index surge vs bar-0 level that triggers the basket buy
 const SURGE_BARS = 24;    // only watch for the surge in the first 24 bars
 const MAX_SLIP = 100;     // max slippage, bps (matches the house baselines)
@@ -72,6 +94,12 @@ function stakeFor(state: BarsState, slots: number): bigint {
   const byWeight = (BigInt(caps.max_weight_bps) * state.equity) / BPS;
   const s = stake < byWeight ? stake : byWeight;
   return s < BigInt(fees.min_notional_quote_units) ? 0n : s;
+}
+
+/** Round 2: has the symbol started bouncing? Its last-BOUNCE_BARS-bar return is positive. */
+function hasBounced(sym: string): boolean {
+  const c = getCloses(sym);
+  return c.length > BOUNCE_BARS && c[c.length - 1] > c[c.length - 1 - BOUNCE_BARS];
 }
 
 await runBars({
@@ -137,8 +165,11 @@ await runBars({
       ranked.sort((a, b) => a.r - b.r); // worst 24h return first
       if (ranked.length > 0) {
         const want = ranked.slice(0, TOP_N).map((x) => x.sym);
+        // Round 2 exit rule: a rotated-out pick is sold only once it has
+        // started bouncing (last-3-bar return positive). One that has not
+        // bounced yet is still oversold — keep holding it and its slot.
         for (const [symbol, held] of state.positions) {
-          if (!want.includes(symbol)) {
+          if (!want.includes(symbol) && hasBounced(symbol)) {
             sells.push({ side: 'sell', symbol, qty: held.qty, max_slippage_bps: MAX_SLIP });
           }
         }

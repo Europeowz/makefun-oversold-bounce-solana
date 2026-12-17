@@ -8,12 +8,14 @@ A trading bot for the "Free Solana Hourly Bars Sprint" (72h net PnL on 7 Solana
 assets, hourly bars). It buys the oversold: every 6 bars it holds the 3 assets
 with the worst trailing-24h return — 24h mean reversion is the one repeatable
 edge in the dev window, where the seven assets move together (avg pairwise
-hourly-return correlation ~0.79) and yesterday's losers bounce next. It starts
-in cash and watches the first 24 bars: if the equal-weight index surges 2.5%
-above its bar-0 level, it buys the whole basket and rides the rally before
-rotating into the contrarian picks, so a strong up market does not leave it
-behind. No stop-loss, no take-profit, no market filter — every added trigger
-cost more in whipsaws than it saved on the practice data.
+hourly-return correlation ~0.79) and yesterday's losers bounce next. A pick
+that rotates out is sold only once it has started bouncing (last-3-bar return
+positive), so the bot banks the bounce instead of selling the bar before it.
+It starts in cash and watches the first 24 bars: if the equal-weight index
+surges 2.5% above its bar-0 level, it buys the whole basket and rides the
+rally before rotating into the contrarian picks, so a strong up market does
+not leave it behind. No stop-loss, no take-profit, no market filter — every
+added trigger cost more in whipsaws than it saved on the practice data.
 
 ## Run it
 
@@ -21,10 +23,10 @@ cost more in whipsaws than it saved on the practice data.
 node main.ts
 ```
 
-Graded locally with the kit's `grade-local` (process driver): **+519.83 USDC
-net PnL on the 136-bar dev window** (buy-and-hold: −869.34), 40 trades, max
-drawdown 2.79%, deterministic — two runs reproduce byte for byte. See
-BUILD.md for the full practice results.
+Graded locally with the kit's `grade-local` (process driver): **+418.67 USDC
+net PnL on the 136-bar dev window** (buy-and-hold: −869.34), 36 trades, win
+rate 57.1%, max drawdown 4.77%, deterministic — two runs reproduce byte for
+byte. See BUILD.md for the full practice results.
 
 ---
 
